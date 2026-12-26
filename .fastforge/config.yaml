@@ -1,0 +1,8 @@
+project:
+  display_name: Quickstart WinUI 3
+  app_id: dev.fastforge.quickstartwinui3
+  description: Quickstart WinUI 3 Windows desktop application packaged and published with Fastforge
+  homepage: https://fastforge.dev
+  icon: assets/icon.png
+  license: MIT
+  maintainer: Fastforge <team@fastforge.dev>

@@ -1,0 +1,92 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: Package (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Add Windows SDK tools (makeappx) to PATH
+        shell: pwsh
+        run: |
+          $sdkBin = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^10\.' } |
+            Sort-Object Name -Descending |
+            Select-Object -First 1
+          if ($sdkBin) {
+            $x64Bin = Join-Path $sdkBin.FullName "x64"
+            if (Test-Path $x64Bin) {
+              $x64Bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
+          }
+
+      - name: Set up Fastforge
+        uses: fastforgedev/actions/setup@main
+
+      - name: Package
+        id: package
+        uses: fastforgedev/actions/package@main
+        with:
+          platform: windows
+          target: exe,msix,zip
+          build-args: "project=QuickstartWinUI3.csproj,configuration=Release,platform=x64,runtime-identifier=win-x64,self-contained=true"
+          artifact-name: "quickstart-winui3-{{build_name}}-{{platform}}{{#is_installer}}-setup{{/is_installer}}.{{ext}}"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist/
+
+  publish:
+    name: Publish to GitHub Releases
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Fastforge
+        uses: fastforgedev/actions/setup@main
+
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-windows
+          path: release-artifacts
+
+      - name: Collect artifact paths
+        id: collect
+        shell: bash
+        run: |
+          paths="$(find release-artifacts -type f | LC_ALL=C sort | paste -sd, -)"
+          printf 'paths=%s\n' "$paths" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to GitHub Releases
+        uses: fastforgedev/actions/publish@main
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          path: ${{ steps.collect.outputs.paths }}
+          target: github
+          app-version: ${{ github.ref_name }}
+          github-repo: ${{ github.repository }}
+          github-release-title: ${{ github.ref_name }}
+          publish-args: '{"release-tag":"${{ github.ref_name }}"}'
